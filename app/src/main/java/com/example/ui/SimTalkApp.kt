@@ -64,6 +64,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.PhoneNumberNormalizer
+import com.example.ui.components.FreeP2pCallBanner
 import com.example.ui.components.LiveCallBanner
 import com.example.ui.screens.CallLogScreen
 import com.example.ui.screens.MainDashboardScreen
@@ -112,6 +113,9 @@ fun SimTalkApp(viewModel: SimTalkViewModel) {
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            } else {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
         }.toTypedArray()
     }
@@ -316,6 +320,15 @@ fun SimTalkApp(viewModel: SimTalkViewModel) {
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
+                        FreeP2pCallBanner(
+                            callState = uiState.p2pCallState,
+                            isBangla = uiState.settings.isBangla,
+                            onAccept = viewModel::acceptFreeAppCall,
+                            onDeclineOrEnd = viewModel::declineOrEndFreeAppCall,
+                            onToggleMute = viewModel::toggleFreeCallMute,
+                            onToggleSpeaker = viewModel::toggleFreeCallSpeaker
+                        )
+
                         LiveCallBanner(
                             callState = uiState.callState,
                             isSpeakerOn = uiState.isSpeakerOn,
@@ -365,7 +378,12 @@ fun SimTalkApp(viewModel: SimTalkViewModel) {
                                     onToggleWalkieTx = viewModel::toggleWalkieBroadcastTx,
                                     onSimulateWalkieRx = { viewModel.simulateIncomingChannelBroadcast() },
                                     onPlayWalkieItem = viewModel::playOrStopBroadcastItem,
-                                    onClearWalkieFeed = viewModel::clearWalkieBroadcastFeed
+                                    onClearWalkieFeed = viewModel::clearWalkieBroadcastFeed,
+                                    onDiscoverFreePeers = viewModel::discoverFreePeers,
+                                    onHostFreeGroup = viewModel::hostFreeP2pGroup,
+                                    onConnectFreePeer = viewModel::connectFreePeer,
+                                    onConnectFreeByIp = viewModel::connectFreeByIp,
+                                    onDisconnectFreeP2p = viewModel::disconnectFreeP2p
                                 )
                             }
 

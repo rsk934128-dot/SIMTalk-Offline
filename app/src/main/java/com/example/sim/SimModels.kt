@@ -39,7 +39,8 @@ data class PermissionSnapshot(
     val hasSendSms: Boolean = false,
     val hasReceiveSms: Boolean = false,
     val hasRecordAudio: Boolean = false,
-    val hasNotifications: Boolean = true
+    val hasNotifications: Boolean = true,
+    val hasNearbyWifi: Boolean = false
 ) {
     val coreSimReady: Boolean
         get() = hasPhoneState && hasCallPhone && hasSendSms && hasReceiveSms

@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.sim.CellularCodecProfile
+import com.example.sim.DiscoveredP2pPeer
 import com.example.sim.WalkieBroadcastLogItem
 import com.example.ui.AppCopy
 import com.example.ui.SimTalkUiState
@@ -61,6 +62,11 @@ fun MainDashboardScreen(
     onSimulateWalkieRx: () -> Unit,
     onPlayWalkieItem: (WalkieBroadcastLogItem) -> Unit,
     onClearWalkieFeed: () -> Unit,
+    onDiscoverFreePeers: () -> Unit,
+    onHostFreeGroup: () -> Unit,
+    onConnectFreePeer: (DiscoveredP2pPeer) -> Unit,
+    onConnectFreeByIp: (String) -> Unit,
+    onDisconnectFreeP2p: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
@@ -123,7 +129,12 @@ fun MainDashboardScreen(
                     onRingPeer = onRingPeer,
                     onAddPeer = onAddPeer,
                     onDeletePeer = onDeletePeer,
-                    onOpenDialer = onOpenDialer
+                    onOpenDialer = onOpenDialer,
+                    onDiscoverFreePeers = onDiscoverFreePeers,
+                    onHostFreeGroup = onHostFreeGroup,
+                    onConnectFreePeer = onConnectFreePeer,
+                    onConnectFreeByIp = onConnectFreeByIp,
+                    onDisconnectFreeP2p = onDisconnectFreeP2p
                 )
                 1 -> PushToTalkDashboardTab(
                     uiState = uiState,
@@ -144,7 +155,8 @@ fun MainDashboardScreen(
                     onToggleWalkieTx = onToggleWalkieTx,
                     onSimulateWalkieRx = onSimulateWalkieRx,
                     onPlayWalkieItem = onPlayWalkieItem,
-                    onClearWalkieFeed = onClearWalkieFeed
+                    onClearWalkieFeed = onClearWalkieFeed,
+                    onDiscoverFreePeers = onDiscoverFreePeers
                 )
                 else -> SimSignalMonitorTab(
                     uiState = uiState,

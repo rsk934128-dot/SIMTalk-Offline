@@ -138,13 +138,19 @@ class SimTelephonyEngine(
         } else {
             true
         }
+        val nearbyWifiGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            hasPermission(Manifest.permission.NEARBY_WIFI_DEVICES)
+        } else {
+            hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
         return PermissionSnapshot(
             hasPhoneState = hasPermission(Manifest.permission.READ_PHONE_STATE),
             hasCallPhone = hasPermission(Manifest.permission.CALL_PHONE),
             hasSendSms = hasPermission(Manifest.permission.SEND_SMS),
             hasReceiveSms = hasPermission(Manifest.permission.RECEIVE_SMS),
             hasRecordAudio = hasPermission(Manifest.permission.RECORD_AUDIO),
-            hasNotifications = notifGranted
+            hasNotifications = notifGranted,
+            hasNearbyWifi = nearbyWifiGranted
         )
     }
 

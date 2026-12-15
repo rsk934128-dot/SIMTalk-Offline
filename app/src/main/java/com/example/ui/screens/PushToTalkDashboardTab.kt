@@ -71,6 +71,7 @@ import com.example.ui.SimTalkUiState
 import com.example.ui.components.WalkieBroadcastConsoleCard
 import com.example.ui.components.WalkieBroadcastLogCard
 import com.example.ui.components.WalkieFeedHeaderRow
+import com.example.ui.components.ZeroCostP2pBannerStrip
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,6 +97,7 @@ fun PushToTalkDashboardTab(
     onSimulateWalkieRx: () -> Unit,
     onPlayWalkieItem: (WalkieBroadcastLogItem) -> Unit,
     onClearWalkieFeed: () -> Unit,
+    onDiscoverFreePeers: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var targetNumber by rememberSaveable { mutableStateOf("") }
@@ -146,6 +148,14 @@ fun PushToTalkDashboardTab(
             }
 
             if (simulatorMode) {
+                item {
+                    ZeroCostP2pBannerStrip(
+                        p2pState = uiState.p2pState,
+                        copy = copy,
+                        onQuickScan = onDiscoverFreePeers
+                    )
+                }
+
                 item {
                     WalkieBroadcastConsoleCard(
                         walkieState = uiState.walkieState,

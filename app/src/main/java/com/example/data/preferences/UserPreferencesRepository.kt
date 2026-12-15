@@ -27,7 +27,8 @@ data class AppSettings(
     val autoSpeakPtt: Boolean = true,
     val playRadioChirp: Boolean = true,
     val preferredSimSlot: Int = 0,
-    val darkThemeOverride: Boolean? = true
+    val darkThemeOverride: Boolean? = true,
+    val preferFreeP2p: Boolean = true
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -40,6 +41,8 @@ class UserPreferencesRepository(private val context: Context) {
         val THEME_MODE = intPreferencesKey("theme_mode") // 0 = Dark, 1 = Light, 2 = System
         val EC_PRIVATE_B64 = stringPreferencesKey("ec_private_b64")
         val EC_PUBLIC_B64 = stringPreferencesKey("ec_public_b64")
+        val LOCAL_P2P_ID = stringPreferencesKey("local_p2p_id")
+        val PREFER_FREE_P2P = booleanPreferencesKey("prefer_free_p2p")
     }
 
     val settingsFlow: Flow<AppSettings> = context.simTalkDataStore.data.map { prefs ->
@@ -53,8 +56,19 @@ class UserPreferencesRepository(private val context: Context) {
                 1 -> false
                 2 -> null
                 else -> true
-            }
+            },
+            preferFreeP2p = prefs[Keys.PREFER_FREE_P2P] ?: true
         )
+    }
+
+    suspend fun getOrCreateLocalP2pId(): String {
+        val prefs = context.simTalkDataStore.data.first()
+        val existing = prefs[Keys.LOCAL_P2P_ID]
+        if (!existing.isNullOrBlank()) return existing
+        val randomSuffix = (1000..9999).random()
+        val generated = "9900$randomSuffix"
+        context.simTalkDataStore.edit { it[Keys.LOCAL_P2P_ID] = generated }
+        return generated
     }
 
     suspend fun getOrCreateDeviceEcKeyPair(): KeyPair {
@@ -99,5 +113,9 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setThemeMode(mode: Int) {
         context.simTalkDataStore.edit { it[Keys.THEME_MODE] = mode }
+    }
+
+    suspend fun setPreferFreeP2p(enabled: Boolean) {
+        context.simTalkDataStore.edit { it[Keys.PREFER_FREE_P2P] = enabled }
     }
 }

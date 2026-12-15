@@ -59,11 +59,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.PeerContactEntity
+import com.example.sim.DiscoveredP2pPeer
 import com.example.ui.AppCopy
 import com.example.ui.SimTalkUiState
 import com.example.ui.components.AddPeerDialog
 import com.example.ui.components.PermissionBannerCard
 import com.example.ui.components.SimSlotSelectorStrip
+import com.example.ui.components.ZeroCostP2pCard
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,6 +82,11 @@ fun ChannelsHubScreen(
     onAddPeer: (name: String, number: String, deviceAlias: String, groupTag: String, slot: Int) -> Unit,
     onDeletePeer: (String) -> Unit,
     onOpenDialer: () -> Unit,
+    onDiscoverFreePeers: () -> Unit,
+    onHostFreeGroup: () -> Unit,
+    onConnectFreePeer: (DiscoveredP2pPeer) -> Unit,
+    onConnectFreeByIp: (String) -> Unit,
+    onDisconnectFreeP2p: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
@@ -101,6 +108,22 @@ fun ChannelsHubScreen(
                     permissions = uiState.permissions,
                     copy = copy,
                     onRequestPermissions = onRequestPermissions
+                )
+            }
+
+            item {
+                ZeroCostP2pCard(
+                    p2pState = uiState.p2pState,
+                    hasNearbyWifiPermission = uiState.permissions.hasNearbyWifi,
+                    copy = copy,
+                    onRequestPermissions = onRequestPermissions,
+                    onDiscoverPeers = onDiscoverFreePeers,
+                    onHostGroup = onHostFreeGroup,
+                    onConnectPeer = onConnectFreePeer,
+                    onConnectByIp = onConnectFreeByIp,
+                    onDisconnectAll = onDisconnectFreeP2p,
+                    onOpenPeer = onOpenPeer,
+                    onCallPeer = { number -> onCallPeer(number, null) }
                 )
             }
 

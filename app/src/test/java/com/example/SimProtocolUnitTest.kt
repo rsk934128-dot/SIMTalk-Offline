@@ -9,9 +9,12 @@ import com.example.sim.CellularAudioCodec
 import com.example.sim.CellularBandCalculator
 import com.example.sim.CellularCodecProfile
 import com.example.sim.EncryptedBackupEnvelope
+import com.example.sim.P2pWireCodec
+import com.example.sim.P2pWireFrame
 import com.example.sim.SimBackupManager
 import com.example.sim.SimCryptoEngine
 import com.example.sim.SimPacketProtocol
+import com.example.sim.VoiceUdpPacket
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -228,5 +231,76 @@ class SimProtocolUnitTest {
         assertEquals(16000, weakBurst.sampleRateHz)
         assertTrue(weakBurst.samples.isNotEmpty())
         assertTrue(weakBurst.estimatedSnrDb < gsmOut.estimatedSnrDb)
+    }
+
+    @Test
+    fun p2pWireCodec_roundTripsTextAndPcmAudioFrames() {
+        val originalSamples = shortArrayOf(-12345, -1, 0, 512, 16384, 32767)
+        val pcmB64 = P2pWireCodec.encodeSamplesToBase64(originalSamples)
+        assertTrue(pcmB64.isNotBlank())
+
+        val frame = P2pWireFrame(
+            type = "AUDIO",
+            nodeId = "node-abc123",
+            senderName = "Galaxy Field",
+            senderNumber = "99004821",
+            channelNumber = 2,
+            channelName = "Field Team Bravo",
+            codecLabel = "AMR-WB",
+            bandLabel = "Wi-Fi P2P Free",
+            snrDb = 24,
+            sampleRateHz = 16000,
+            pcmBase64 = pcmB64
+        )
+        val encodedJson = P2pWireCodec.encodeFrame(frame)
+        val decodedFrame = P2pWireCodec.decodeFrame(encodedJson)
+        assertNotNull(decodedFrame)
+        assertEquals("AUDIO", decodedFrame!!.type)
+        assertEquals("99004821", decodedFrame.senderNumber)
+        assertEquals("Field Team Bravo", decodedFrame.channelName)
+
+        val decodedSamples = P2pWireCodec.decodeBase64ToSamples(decodedFrame.pcmBase64)
+        assertEquals(originalSamples.size, decodedSamples.size)
+        for (i in originalSamples.indices) {
+            assertEquals(originalSamples[i], decodedSamples[i])
+        }
+
+        val textFrame = P2pWireFrame(
+            type = "MSG",
+            nodeId = "node-xyz",
+            senderName = "Pixel Peer",
+            senderNumber = "99001122",
+            packetType = PacketType.MSG.name,
+            body = "[ST:MSG] হ্যালো, টাকা ছাড়া মেসেজ!"
+        )
+        val decodedText = P2pWireCodec.decodeFrame(P2pWireCodec.encodeFrame(textFrame))
+        assertNotNull(decodedText)
+        assertEquals("[ST:MSG] হ্যালো, টাকা ছাড়া মেসেজ!", decodedText!!.body)
+    }
+
+    @Test
+    fun voiceUdpPacket_andCallSignalingFrames_roundTripCleanly() {
+        val frameSamples = shortArrayOf(-30000, -420, 0, 1024, 28000)
+        val packed = VoiceUdpPacket.pack(seq = 42, samples = frameSamples)
+        val unpacked = VoiceUdpPacket.unpack(packed)
+        assertNotNull(unpacked)
+        assertEquals(42, unpacked!!.first)
+        assertEquals(frameSamples.size, unpacked.second.size)
+        for (i in frameSamples.indices) {
+            assertEquals(frameSamples[i], unpacked.second[i])
+        }
+        assertNull(VoiceUdpPacket.unpack(byteArrayOf(1, 2, 3)))
+
+        val invite = P2pWireFrame(
+            type = "CALL_INVITE",
+            nodeId = "node-1",
+            senderName = "SimTalk A",
+            senderNumber = "99001234",
+            callId = "call-99"
+        )
+        val decodedInvite = P2pWireCodec.decodeFrame(P2pWireCodec.encodeFrame(invite))
+        assertNotNull(decodedInvite)
+        assertEquals("CALL_INVITE", decodedInvite!!.type)
+        assertEquals("call-99", decodedInvite.callId)
     }
 }

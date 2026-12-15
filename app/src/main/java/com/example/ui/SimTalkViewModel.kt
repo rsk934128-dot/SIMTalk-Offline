@@ -20,8 +20,13 @@ import com.example.sim.BackupRestoreSummary
 import com.example.sim.CallRadioState
 import com.example.sim.CellularAudioCodec
 import com.example.sim.CellularCodecProfile
+import com.example.sim.DiscoveredP2pPeer
 import com.example.sim.EncryptedBackupEnvelope
 import com.example.sim.OfflineVoiceEngine
+import com.example.sim.P2pCallPhase
+import com.example.sim.P2pIncomingEvent
+import com.example.sim.P2pVoiceCallEngine
+import com.example.sim.P2pVoiceCallState
 import com.example.sim.PermissionSnapshot
 import com.example.sim.SimBackupManager
 import com.example.sim.SimCryptoEngine
@@ -33,6 +38,11 @@ import com.example.sim.WalkieAudioEngine
 import com.example.sim.WalkieBroadcastLogItem
 import com.example.sim.WalkieChannelPreset
 import com.example.sim.WalkieSimulatorState
+import com.example.sim.ZeroCostP2pEngine
+import com.example.sim.ZeroCostP2pState
+import com.example.sim.IncomingSimPacketEvent
+import java.util.UUID
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,7 +89,9 @@ data class SimTalkUiState(
     val statusBanner: String? = null,
     val lastE2eeSimulation: E2eeSimulationResult? = null,
     val backupState: BackupUiState = BackupUiState(),
-    val walkieState: WalkieSimulatorState = WalkieSimulatorState()
+    val walkieState: WalkieSimulatorState = WalkieSimulatorState(),
+    val p2pState: ZeroCostP2pState = ZeroCostP2pState(),
+    val p2pCallState: P2pVoiceCallState = P2pVoiceCallState()
 )
 
 class SimTalkViewModel(application: Application) : AndroidViewModel(application) {
@@ -90,12 +102,15 @@ class SimTalkViewModel(application: Application) : AndroidViewModel(application)
     val telephonyEngine = SimTelephonyEngine(application, repository)
     val voiceEngine = OfflineVoiceEngine(application)
     private val walkieEngine = WalkieAudioEngine(application)
+    private val p2pEngine = ZeroCostP2pEngine(application)
+    private val p2pVoiceCallEngine = P2pVoiceCallEngine(application)
 
     private val _selectedPeerNumber = MutableStateFlow<String?>(null)
     private val _statusBanner = MutableStateFlow<String?>(null)
     private val _lastE2eeSimulation = MutableStateFlow<E2eeSimulationResult?>(null)
     private val _backupState = MutableStateFlow(BackupUiState())
     private val _walkieConfig = MutableStateFlow(WalkieSimulatorState())
+    private val _localP2pNumber = MutableStateFlow("")
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val activePeerMessages: StateFlow<List<SimMessageEntity>> = _selectedPeerNumber
@@ -141,8 +156,14 @@ class SimTalkViewModel(application: Application) : AndroidViewModel(application)
         voiceEngine.pttPartialText,
         voiceEngine.pttRmsLevel,
         voiceEngine.isSpeakerOn,
-        combine(_statusBanner, _lastE2eeSimulation, _backupState, walkieLiveStateFlow) { banner, simResult, backup, walkie ->
-            ExtraSnapshot(banner, simResult, backup, walkie)
+        combine(
+            _statusBanner,
+            _lastE2eeSimulation,
+            _backupState,
+            walkieLiveStateFlow,
+            combine(p2pEngine.state, p2pVoiceCallEngine.state) { p2p, p2pCall -> p2p to p2pCall }
+        ) { banner, simResult, backup, walkie, p2pPair ->
+            ExtraSnapshot(banner, simResult, backup, walkie, p2pPair.first, p2pPair.second)
         }
     ) { listening, partial, rms, speaker, extras ->
         AudioSnapshot(
@@ -153,7 +174,9 @@ class SimTalkViewModel(application: Application) : AndroidViewModel(application)
             statusBanner = extras.statusBanner,
             lastE2eeSimulation = extras.lastE2eeSimulation,
             backupState = extras.backupState,
-            walkieState = extras.walkieState
+            walkieState = extras.walkieState,
+            p2pState = extras.p2pState,
+            p2pCallState = extras.p2pCallState
         )
     }
 
@@ -175,7 +198,9 @@ class SimTalkViewModel(application: Application) : AndroidViewModel(application)
             statusBanner = audio.statusBanner,
             lastE2eeSimulation = audio.lastE2eeSimulation,
             backupState = audio.backupState,
-            walkieState = audio.walkieState
+            walkieState = audio.walkieState,
+            p2pState = audio.p2pState,
+            p2pCallState = audio.p2pCallState
         )
     }.stateIn(
         scope = viewModelScope,
@@ -185,6 +210,16 @@ class SimTalkViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         telephonyEngine.startMonitoring()
+        viewModelScope.launch {
+            val fallbackId = prefs.getOrCreateLocalP2pId()
+            val simNumber = telephonyEngine.simSlots.value
+                .firstOrNull { it.phoneNumber.isNotBlank() }?.phoneNumber
+                ?.let { PhoneNumberNormalizer.clean(it) }
+                ?.takeIf { it.isNotBlank() }
+            val resolvedId = simNumber ?: fallbackId
+            _localP2pNumber.value = resolvedId
+            p2pEngine.start(resolvedId)
+        }
         viewModelScope.launch {
             SimPacketBus.incomingEvents.collect { event ->
                 val currentSettings = uiState.value.settings
@@ -196,6 +231,133 @@ class SimTalkViewModel(application: Application) : AndroidViewModel(application)
                 }
                 if (event.packetType == PacketType.PTT && currentSettings.autoSpeakPtt) {
                     voiceEngine.speakAloud(event.body, currentSettings.isBangla)
+                }
+            }
+        }
+        viewModelScope.launch {
+            p2pEngine.incomingEvents.collect { event ->
+                handleIncomingP2pEvent(event)
+            }
+        }
+    }
+
+    private suspend fun handleIncomingP2pEvent(event: P2pIncomingEvent) {
+        when (event) {
+            is P2pIncomingEvent.PeerConnected -> {
+                repository.upsertContact(
+                    phoneNumber = event.peer.peerNumber,
+                    displayName = event.peer.deviceName,
+                    deviceAlias = "Free P2P • ${event.peer.ipAddress}",
+                    groupTag = "Free Wi-Fi P2P",
+                    preferredSimSlot = -1
+                )
+            }
+            is P2pIncomingEvent.TextMessage -> {
+                val decoded = SimPacketProtocol.decodeDetailed(event.body)
+                val peerContact = repository.getPeer(event.senderNumber)
+                var finalBody = event.body
+                var finalType = event.packetType
+                var isEnc = false
+                var wireCipher = ""
+
+                when (decoded) {
+                    is SimPacketProtocol.DecodedPacket.Encrypted -> {
+                        finalType = decoded.type
+                        wireCipher = event.body
+                        val secret = peerContact?.sharedSecretBase64.orEmpty()
+                        val plain = if (secret.isNotBlank()) {
+                            SimCryptoEngine.decryptText(decoded.cipherBase64, secret)
+                        } else null
+                        if (plain != null) {
+                            finalBody = plain
+                            isEnc = true
+                        } else {
+                            finalBody = "[Encrypted Free P2P Payload — Pair Passphrase to Decrypt]"
+                            isEnc = true
+                        }
+                    }
+                    is SimPacketProtocol.DecodedPacket.Plain -> {
+                        finalType = decoded.type
+                        finalBody = decoded.payload
+                    }
+                    else -> Unit
+                }
+
+                repository.recordMessage(
+                    peerNumber = event.senderNumber,
+                    body = finalBody,
+                    packetType = finalType,
+                    isIncoming = true,
+                    status = DeliveryStatus.RECEIVED,
+                    simSlot = 0,
+                    isEncrypted = isEnc,
+                    wireCiphertext = wireCipher,
+                    autoCreateContact = true
+                )
+                SimPacketBus.emit(
+                    IncomingSimPacketEvent(
+                        peerNumber = event.senderNumber,
+                        body = finalBody,
+                        packetType = finalType,
+                        simSlot = 0,
+                        timestamp = event.timestamp
+                    )
+                )
+            }
+            is P2pIncomingEvent.WalkieAudio -> {
+                val cfg = _walkieConfig.value
+                val durationMs = ((event.samples.size * 1000.0) / event.sampleRateHz).roundToInt().toLong()
+                val frameCount = kotlin.math.ceil(durationMs / 20.0).toInt().coerceAtLeast(1)
+                val itemId = event.timestamp
+                val item = WalkieBroadcastLogItem(
+                    id = itemId,
+                    channelNumber = event.channelNumber,
+                    channelName = event.channelName,
+                    senderLabel = "${event.senderName} • Free P2P RX",
+                    isOutgoing = false,
+                    codecLabel = event.codecLabel,
+                    bandLabel = event.bandLabel,
+                    durationMs = durationMs,
+                    frameCount = frameCount,
+                    encodedBytes = event.samples.size * 2,
+                    snrDb = event.snrDb,
+                    recipientCount = 1,
+                    isEncrypted = event.isEncrypted,
+                    caption = "Live Free Wi-Fi P2P Voice (${durationMs}ms)",
+                    timestamp = itemId,
+                    samples = event.samples,
+                    sampleRateHz = event.sampleRateHz
+                )
+                _walkieConfig.value = cfg.copy(
+                    channelFeed = listOf(item) + cfg.channelFeed.take(29)
+                )
+                if (cfg.autoPlayBroadcast) {
+                    walkieEngine.playSamples(itemId, event.samples, event.sampleRateHz)
+                }
+            }
+            is P2pIncomingEvent.CallSignal -> {
+                when (event.action) {
+                    "CALL_INVITE" -> {
+                        p2pVoiceCallEngine.startIncomingRinging(
+                            callId = event.callId,
+                            peerNumber = event.senderNumber,
+                            peerName = event.senderName,
+                            peerIp = event.remoteIp
+                        )
+                    }
+                    "CALL_ACCEPT" -> {
+                        if (p2pVoiceCallEngine.state.value.phase == P2pCallPhase.OUTGOING_RINGING) {
+                            p2pVoiceCallEngine.beginActiveCall(event.remoteIp)
+                        }
+                    }
+                    "CALL_REJECT", "CALL_END" -> {
+                        p2pVoiceCallEngine.endCall()
+                        _statusBanner.value = if (uiState.value.settings.isBangla) {
+                            "ফ্রি অ্যাপ কল শেষ হয়েছে"
+                        } else {
+                            "Free app call ended"
+                        }
+                    }
                 }
             }
         }
@@ -407,6 +569,26 @@ class SimTalkViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun placeSimVoiceCall(rawNumber: String, slotOverride: Int? = null) {
+        val cleaned = PhoneNumberNormalizer.clean(rawNumber)
+        val p2pPeers = p2pEngine.state.value.connectedPeers
+        val useFreeAppCall = p2pPeers.isNotEmpty() && (
+            p2pEngine.isPeerConnected(cleaned) ||
+                cleaned.startsWith("9900") ||
+                uiState.value.settings.preferFreeP2p
+            )
+        if (useFreeAppCall) {
+            startFreeAppCall(cleaned)
+            return
+        }
+        if (cleaned.startsWith("9900")) {
+            _statusBanner.value = if (uiState.value.settings.isBangla) {
+                "টাকা ছাড়া কল করতে আগে Wi-Fi P2P দিয়ে ফোন দুটি যুক্ত করুন"
+            } else {
+                "Connect both phones via Free Wi-Fi P2P first to call this app peer (৳0)"
+            }
+            return
+        }
+
         val chosenSlot = slotOverride ?: uiState.value.settings.preferredSimSlot
         val result = telephonyEngine.placeSimVoiceCall(rawNumber, chosenSlot)
         result.onSuccess { directPlaced ->
@@ -422,52 +604,201 @@ class SimTalkViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun startFreeAppCall(rawPeerNumber: String) {
+        val cleaned = PhoneNumberNormalizer.clean(rawPeerNumber)
+        if (!uiState.value.permissions.hasRecordAudio) {
+            _statusBanner.value = if (uiState.value.settings.isBangla) {
+                "ফ্রি অ্যাপ কলের জন্য মাইক্রোফোন অনুমতি দিন"
+            } else {
+                "Grant Microphone permission for Free App Voice Call"
+            }
+            return
+        }
+        viewModelScope.launch {
+            val callId = UUID.randomUUID().toString().take(8)
+            val peer = p2pEngine.sendCallSignal(
+                targetPeerNumber = cleaned,
+                targetIp = null,
+                action = "CALL_INVITE",
+                callId = callId,
+                senderNumber = _localP2pNumber.value
+            )
+            if (peer != null) {
+                p2pVoiceCallEngine.startOutgoingRinging(
+                    callId = callId,
+                    peerNumber = peer.peerNumber,
+                    peerName = peer.deviceName,
+                    peerIp = peer.ipAddress
+                )
+            } else {
+                _statusBanner.value = if (uiState.value.settings.isBangla) {
+                    "পেয়ার ফোনটি ফ্রি Wi-Fi P2P-তে পাওয়া যায়নি"
+                } else {
+                    "Peer phone is not connected on Free Wi-Fi P2P"
+                }
+            }
+        }
+    }
+
+    fun acceptFreeAppCall() {
+        val callState = p2pVoiceCallEngine.state.value
+        if (callState.phase != P2pCallPhase.INCOMING_RINGING) return
+        viewModelScope.launch {
+            p2pEngine.sendCallSignal(
+                targetPeerNumber = callState.peerNumber,
+                targetIp = callState.peerIp,
+                action = "CALL_ACCEPT",
+                callId = callState.callId,
+                senderNumber = _localP2pNumber.value
+            )
+            p2pVoiceCallEngine.beginActiveCall(callState.peerIp)
+        }
+    }
+
+    fun declineOrEndFreeAppCall() {
+        val callState = p2pVoiceCallEngine.state.value
+        if (callState.phase == P2pCallPhase.IDLE) return
+        val action = if (callState.phase == P2pCallPhase.INCOMING_RINGING) "CALL_REJECT" else "CALL_END"
+        viewModelScope.launch {
+            p2pEngine.sendCallSignal(
+                targetPeerNumber = callState.peerNumber,
+                targetIp = callState.peerIp,
+                action = action,
+                callId = callState.callId,
+                senderNumber = _localP2pNumber.value
+            )
+            p2pVoiceCallEngine.endCall()
+        }
+    }
+
+    fun toggleFreeCallMute() {
+        p2pVoiceCallEngine.toggleMute()
+    }
+
+    fun toggleFreeCallSpeaker() {
+        p2pVoiceCallEngine.toggleSpeaker()
+    }
+
     fun sendTextPacket(rawDestination: String, text: String, slotOverride: Int? = null) {
         if (text.isBlank()) return
-        val chosenSlot = slotOverride ?: uiState.value.settings.preferredSimSlot
-        val result = telephonyEngine.sendSimPacket(
+        dispatchPacketWithZeroCostPreferred(
             rawDestination = rawDestination,
             body = text.trim(),
             packetType = PacketType.MSG,
-            preferredSlotIndex = chosenSlot
+            slotOverride = slotOverride
         )
-        result.onFailure { err ->
-            _statusBanner.value = err.message ?: "Failed to send SIM packet"
-        }
     }
 
     fun sendPttPacket(rawDestination: String, spokenText: String, slotOverride: Int? = null) {
         if (spokenText.isBlank()) return
-        val chosenSlot = slotOverride ?: uiState.value.settings.preferredSimSlot
         voiceEngine.playPttChirp()
-        val result = telephonyEngine.sendSimPacket(
+        dispatchPacketWithZeroCostPreferred(
             rawDestination = rawDestination,
             body = spokenText.trim(),
             packetType = PacketType.PTT,
-            preferredSlotIndex = chosenSlot
+            slotOverride = slotOverride
         )
-        result.onFailure { err ->
-            _statusBanner.value = err.message ?: "Failed to transmit PTT packet"
-        }
     }
 
     fun sendRingBeacon(rawDestination: String, slotOverride: Int? = null) {
-        val chosenSlot = slotOverride ?: uiState.value.settings.preferredSimSlot
         voiceEngine.playRingBeacon()
-        val result = telephonyEngine.sendSimPacket(
+        dispatchPacketWithZeroCostPreferred(
             rawDestination = rawDestination,
             body = "Ring Alert",
             packetType = PacketType.RING,
+            slotOverride = slotOverride,
+            showRingBanner = true
+        )
+    }
+
+    private fun dispatchPacketWithZeroCostPreferred(
+        rawDestination: String,
+        body: String,
+        packetType: PacketType,
+        slotOverride: Int?,
+        showRingBanner: Boolean = false
+    ) {
+        val cleaned = PhoneNumberNormalizer.clean(rawDestination)
+        val chosenSlot = slotOverride ?: uiState.value.settings.preferredSimSlot
+        val p2pConnected = p2pEngine.state.value.connectedPeers.isNotEmpty()
+        val tryFreeP2p = p2pConnected && (
+            uiState.value.settings.preferFreeP2p ||
+                p2pEngine.isPeerConnected(cleaned) ||
+                cleaned.startsWith("9900")
+            )
+
+        if (tryFreeP2p) {
+            viewModelScope.launch {
+                val peerContact = repository.getPeer(cleaned)
+                var wirePayload = SimPacketProtocol.encode(packetType, body)
+                var isEncrypted = false
+                if (packetType != PacketType.RING &&
+                    peerContact?.isE2eeEnabled == true &&
+                    peerContact.sharedSecretBase64.isNotBlank()
+                ) {
+                    val enc = SimCryptoEngine.encryptText(body, peerContact.sharedSecretBase64)
+                    if (enc != null) {
+                        wirePayload = SimPacketProtocol.encodeEncrypted(packetType, enc.cipherBase64)
+                        isEncrypted = true
+                    }
+                }
+                val sentFree = p2pEngine.sendFreeMessage(
+                    targetPeerNumber = cleaned,
+                    senderName = p2pEngine.state.value.localDeviceName,
+                    senderNumber = _localP2pNumber.value,
+                    packetType = packetType,
+                    body = wirePayload
+                )
+                if (sentFree) {
+                    repository.recordMessage(
+                        peerNumber = cleaned,
+                        body = if (packetType == PacketType.RING) "Ring Alert (Free Wi-Fi P2P)" else body,
+                        packetType = packetType,
+                        isIncoming = false,
+                        status = DeliveryStatus.DELIVERED,
+                        simSlot = chosenSlot,
+                        isEncrypted = isEncrypted,
+                        wireCiphertext = if (isEncrypted) wirePayload else "",
+                        autoCreateContact = true
+                    )
+                    if (showRingBanner) {
+                        _statusBanner.value = if (uiState.value.settings.isBangla) {
+                            "বিনা খরচে Wi-Fi P2P রিং এলার্ট পাঠানো হয়েছে (৳০)"
+                        } else {
+                            "Free Wi-Fi P2P Ring Alert sent (৳0)"
+                        }
+                    }
+                } else {
+                    val simResult = telephonyEngine.sendSimPacket(
+                        rawDestination = rawDestination,
+                        body = body,
+                        packetType = packetType,
+                        preferredSlotIndex = chosenSlot
+                    )
+                    simResult.onFailure { err ->
+                        _statusBanner.value = err.message ?: "Failed to send packet"
+                    }
+                }
+            }
+            return
+        }
+
+        val result = telephonyEngine.sendSimPacket(
+            rawDestination = rawDestination,
+            body = body,
+            packetType = packetType,
             preferredSlotIndex = chosenSlot
         )
         result.onSuccess {
-            _statusBanner.value = if (uiState.value.settings.isBangla) {
-                "অফলাইন রিং এলার্ট পাঠানো হয়েছে"
-            } else {
-                "Offline Ring Alert sent via SIM"
+            if (showRingBanner) {
+                _statusBanner.value = if (uiState.value.settings.isBangla) {
+                    "অফলাইন রিং এলার্ট পাঠানো হয়েছে"
+                } else {
+                    "Offline Ring Alert sent via SIM"
+                }
             }
         }.onFailure { err ->
-            _statusBanner.value = err.message ?: "Failed to send Ring Alert"
+            _statusBanner.value = err.message ?: "Failed to send packet"
         }
     }
 
@@ -757,6 +1088,30 @@ class SimTalkViewModel(application: Application) : AndroidViewModel(application)
         if (cfg.autoPlayBroadcast && processed.samples.isNotEmpty()) {
             walkieEngine.playSamples(itemId, processed.samples, processed.sampleRateHz)
         }
+        if (p2pEngine.state.value.connectedPeers.isNotEmpty() && processed.samples.isNotEmpty()) {
+            viewModelScope.launch {
+                val sentPeers = p2pEngine.sendFreeWalkieAudio(
+                    targetPeerNumbers = recipients,
+                    senderName = p2pEngine.state.value.localDeviceName,
+                    senderNumber = _localP2pNumber.value,
+                    channelNumber = cfg.selectedChannel.channelNumber,
+                    channelName = cfg.selectedChannel.name,
+                    codecLabel = cfg.selectedCodec.shortLabel,
+                    bandLabel = "Wi-Fi P2P Free",
+                    snrDb = processed.estimatedSnrDb,
+                    isEncrypted = cfg.selectedChannel.isEncryptedDefault,
+                    samples = processed.samples,
+                    sampleRateHz = processed.sampleRateHz
+                )
+                if (sentPeers > 0) {
+                    _statusBanner.value = if (uiState.value.settings.isBangla) {
+                        "বিনা খরচে ${sentPeers}টি ফোনে ওয়াকি ভয়েস পাঠানো হয়েছে (৳০)"
+                    } else {
+                        "Walkie voice transmitted free to $sentPeers phone(s) (৳0)"
+                    }
+                }
+            }
+        }
         if (cfg.dispatchSimAlerts && recipients.isNotEmpty()) {
             val slot = uiState.value.settings.preferredSimSlot
             recipients.forEach { dest ->
@@ -835,18 +1190,46 @@ class SimTalkViewModel(application: Application) : AndroidViewModel(application)
         _walkieConfig.value = _walkieConfig.value.copy(channelFeed = emptyList())
     }
 
+    fun discoverFreePeers() {
+        p2pEngine.discoverPeers()
+    }
+
+    fun hostFreeP2pGroup() {
+        p2pEngine.createHostGroup()
+    }
+
+    fun connectFreePeer(peer: DiscoveredP2pPeer) {
+        p2pEngine.connectToPeer(peer)
+    }
+
+    fun connectFreeByIp(ip: String) {
+        p2pEngine.connectByIpAddress(ip)
+    }
+
+    fun disconnectFreeP2p() {
+        p2pEngine.disconnectAll()
+    }
+
+    fun setPreferFreeP2p(enabled: Boolean) {
+        viewModelScope.launch { prefs.setPreferFreeP2p(enabled) }
+    }
+
     override fun onCleared() {
         super.onCleared()
         telephonyEngine.stopMonitoring()
         voiceEngine.release()
         walkieEngine.release()
+        p2pVoiceCallEngine.release()
+        p2pEngine.stop()
     }
 
     private data class ExtraSnapshot(
         val statusBanner: String?,
         val lastE2eeSimulation: E2eeSimulationResult?,
         val backupState: BackupUiState,
-        val walkieState: WalkieSimulatorState
+        val walkieState: WalkieSimulatorState,
+        val p2pState: ZeroCostP2pState,
+        val p2pCallState: P2pVoiceCallState
     )
 
     private data class AudioSnapshot(
@@ -857,6 +1240,8 @@ class SimTalkViewModel(application: Application) : AndroidViewModel(application)
         val statusBanner: String?,
         val lastE2eeSimulation: E2eeSimulationResult?,
         val backupState: BackupUiState,
-        val walkieState: WalkieSimulatorState
+        val walkieState: WalkieSimulatorState,
+        val p2pState: ZeroCostP2pState,
+        val p2pCallState: P2pVoiceCallState
     )
 }

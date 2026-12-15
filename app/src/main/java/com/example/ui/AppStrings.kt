@@ -160,4 +160,34 @@ data class AppCopy(val isBangla: Boolean) {
     val walkieEmptyFeed: String
         get() = if (isBangla) "এখনো কোনো চ্যানেল অডিও ব্রডকাস্ট নেই। মাইক চাপুন বা Peer RX সিমুলেট করুন।"
         else "No channel broadcasts yet. Tap TX Mic to record PCM audio or Simulate Peer RX."
+
+    val p2pCardTitle: String
+        get() = if (isBangla) "বিনা খরচে ফোন-টু-ফোন সংযোগ (৳০)" else "Zero-Cost Phone-to-Phone Link"
+    val p2pCardSubtitle: String
+        get() = if (isBangla) "সিম ব্যালেন্স বা ইন্টারনেট ছাড়াই Wi-Fi Direct ও হটস্পটে কথা ও মেসেজ"
+        else "Free messaging & Walkie voice via Wi-Fi Direct or offline Hotspot — ৳0 cost"
+    val p2pZeroCostTag: String get() = if (isBangla) "০ টাকা • ফ্রি" else "৳0 FREE"
+    val p2pMyIdLabel: String get() = if (isBangla) "আপনার ID" else "My P2P ID"
+    val p2pGrantWifiPermButton: String
+        get() = if (isBangla) "কাছের ফোন খুঁজতে Wi-Fi অনুমতি দিন" else "Allow Nearby Wi-Fi Discovery"
+    val p2pScanButton: String get() = if (isBangla) "ফোন খুঁজুন" else "Scan Phones"
+    val p2pHostButton: String get() = if (isBangla) "হোস্ট তৈরি" else "Host Group"
+    val p2pManualIpToggle: String
+        get() = if (isBangla) "অফলাইন হটস্পট IP দিয়ে যুক্ত হোন" else "Connect via Hotspot IP"
+    val p2pIpHint: String get() = if (isBangla) "হোস্ট ফোনের IP (যেমন 192.168.43.1)" else "Host Phone IP (e.g. 192.168.43.1)"
+    val p2pConnectLabel: String get() = if (isBangla) "যুক্ত হোন" else "Connect"
+    val p2pDisconnectLabel: String get() = if (isBangla) "বিচ্ছিন্ন করুন" else "Disconnect"
+    val p2pConnectedPhonesTitle: String
+        get() = if (isBangla) "যুক্ত ফ্রি পেয়ার ফোন (৳০):" else "Connected Free Phones:"
+    val p2pNearbyPhonesTitle: String
+        get() = if (isBangla) "কাছাকাছি পাওয়া ফোন:" else "Nearby Discovered Phones:"
+    val p2pChatFreeLabel: String get() = if (isBangla) "ফ্রি চ্যাট" else "Chat Free"
+    fun p2pWalkieLiveReady(count: Int): String = if (isBangla) {
+        "${count}টি ফোনের সাথে ফ্রি Wi-Fi P2P যুক্ত — ওয়াকি ভয়েস সরাসরি যাবে (৳০)!"
+    } else {
+        "$count phone(s) linked free via Wi-Fi P2P — Walkie audio streams live at ৳0!"
+    }
+    val p2pWalkieOfflineReady: String
+        get() = if (isBangla) "অন্য ফোনে বিনা খরচে ভয়েস পাঠাতে চ্যানেল ট্যাব থেকে Wi-Fi P2P যুক্ত করুন।"
+        else "Connect another phone via Free Wi-Fi P2P to stream live Walkie voice at ৳0."
 }

@@ -163,8 +163,13 @@ fun PeerChannelScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val isP2pActive = uiState.p2pState.connectedPeers.isNotEmpty()
                         Text(
-                            text = "$peerNumber • SIM ${uiState.settings.preferredSimSlot + 1}",
+                            text = if (isP2pActive) {
+                                "$peerNumber • ${if (copy.isBangla) "ফ্রি Wi-Fi P2P (৳০)" else "Free Wi-Fi P2P (৳0)"}"
+                            } else {
+                                "$peerNumber • SIM ${uiState.settings.preferredSimSlot + 1}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary
                         )
