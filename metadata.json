@@ -1,0 +1,6 @@
+{
+  "name": "SimTalk",
+  "description": "Real-time offline app-to-app voice calling, push-to-talk, and instant messaging over the SIM cellular network without internet.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

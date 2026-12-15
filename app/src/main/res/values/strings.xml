@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">SimTalk</string>
+    <string name="app_tagline">Offline SIM-to-SIM Voice &amp; Radio</string>
+    <string name="nav_hub">Channels</string>
+    <string name="nav_dialer">SIM Call</string>
+    <string name="nav_history">Call Log</string>
+    <string name="nav_settings">Radio</string>
+    <string name="action_call">SIM Voice Call</string>
+    <string name="action_add_peer">Add Peer</string>
+    <string name="action_send">Send</string>
+    <string name="action_ring_peer">Ring Alert</string>
+    <string name="action_grant_permissions">Enable SIM &amp; Voice</string>
+    <string name="cd_sim_signal_hero">Cellular towers bridging offline SIM voice and messaging waves</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_ptt_mic">Hold to speak offline message</string>
+    <string name="cd_speaker_toggle">Toggle speakerphone</string>
+    <string name="cd_speak_aloud">Read message aloud</string>
+    <string name="cd_call_peer">Place SIM voice call</string>
+    <string name="cd_delete_item">Delete item</string>
+</resources>
